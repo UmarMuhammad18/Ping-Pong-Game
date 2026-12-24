@@ -1,4 +1,4 @@
-# Simple Pong — 10 Levels of Progressive Challenge
+# Rally On Air — 10 Levels of Progressive Challenge
 
 A Pong game built with HTML5 Canvas and vanilla JavaScript.
 
@@ -8,7 +8,7 @@ The original navy court, dashed net, and ice / clay paddles are still the look. 
 
 **Play live:** [ping-pong-game-blush.vercel.app](https://ping-pong-game-blush.vercel.app)
 
-![Simple Pong](https://github.com/user-attachments/assets/8c7f895b-9555-476d-9100-e62c5d87e711)
+![Original Simple Pong gameplay](https://github.com/user-attachments/assets/8c7f895b-9555-476d-9100-e62c5d87e711)
 
 ## Features
 
