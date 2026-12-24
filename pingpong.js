@@ -668,8 +668,7 @@
       const g = ctx.createLinearGradient(0, 0, 0, WORLD_H);
       g.addColorStop(0, "#031323"); g.addColorStop(1, "#061827");
       ctx.fillStyle = g; ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
-      ctx.fillStyle = "#123244";
-      for (let i = 0; i < WORLD_H; i += 24) ctx.fillRect(WORLD_W / 2 - 2, i, 4, 12);
+      this.drawNet();
       this.drawPaddle(this.left, PADDLE_COLORS.player, this.juice.paddleFlashL);
       this.drawPaddle(this.right, PADDLE_COLORS.cpu, this.juice.paddleFlashR);
       const visualScale = Math.max(0.1, this.displayScale);
@@ -703,6 +702,41 @@
         ctx.font = "600 18px Inter, system-ui, Arial"; ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1;
       }
       if (this.mode === "paused") { ctx.fillStyle = "rgba(11, 18, 32, 0.55)"; ctx.fillRect(0, 0, WORLD_W, WORLD_H); }
+    }
+    drawNet() {
+      const { ctx } = this;
+      const x = WORLD_W / 2;
+      const top = 20, bottom = WORLD_H - top;
+      const left = x - 10, right = x + 10;
+
+      // A top-down view of the net and its shadow. The ball is drawn above it.
+      ctx.fillStyle = "#020b13";
+      ctx.fillRect(left + 6, top + 3, right - left + 4, bottom - top + 3);
+      ctx.fillStyle = "#102735";
+      ctx.fillRect(left, top, right - left, bottom - top);
+      ctx.strokeStyle = "#304d60";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let y = top + 8; y < bottom; y += 9) {
+        ctx.moveTo(left, y); ctx.lineTo(right, y);
+      }
+      ctx.moveTo(x - 3, top); ctx.lineTo(x - 3, bottom);
+      ctx.moveTo(x + 4, top); ctx.lineTo(x + 4, bottom);
+      ctx.stroke();
+
+      // Pale binding on the top edge, darker binding below it, and end clamps.
+      ctx.fillStyle = "#829eac";
+      ctx.fillRect(left - 1, top, 4, bottom - top);
+      ctx.fillStyle = "#426175";
+      ctx.fillRect(right - 2, top, 3, bottom - top);
+      for (const y of [top, bottom]) {
+        ctx.fillStyle = "#040e18";
+        ctx.beginPath(); ctx.roundRect(x - 16, y - 6, 35, 16, 4); ctx.fill();
+        ctx.fillStyle = "#526f80";
+        ctx.beginPath(); ctx.roundRect(x - 17, y - 7, 34, 13, 4); ctx.fill();
+        ctx.fillStyle = "#aec3cb";
+        ctx.beginPath(); ctx.arc(x - 8, y - 1, 3, 0, Math.PI * 2); ctx.fill();
+      }
     }
     drawPaddle(p, color, flash) {
       const { ctx } = this;
