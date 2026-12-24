@@ -165,7 +165,7 @@ h2 { margin: 0; font-size: clamp(1.2rem, 4.75vw, 1.75rem); }
 .home-copy { padding: clamp(18px, 3.8vw, 44px); background: linear-gradient(140deg, #17344c, #0e2136 73%); border: 1px solid var(--line); }
 .home-preshow { color: #c0dae3; margin: 0 0 20px; }
 .home-preshow span { color: var(--signal); }
-.home-copy h1 { color: var(--paper); font-size: clamp(3.2rem, 8.5vw, 7.1rem); line-height: .83; letter-spacing: -.075em; font-weight: 850; }
+.home-copy h1 { color: var(--paper); font-size: clamp(3.2rem, 8.5vw, 7.1rem); line-height: .98; letter-spacing: -.075em; font-weight: 850; }
 .home-copy h1 em { color: #a3e9f1; font-style: normal; }
 .home-blurb { color: #bed0df; margin: 22px 0 18px; font-size: clamp(.91rem, 2vw, 1.04rem); line-height: 1.45; max-width: 27ch; }
 .home-play { min-height: 50px; min-width: min(100%, 178px); display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; padding-inline: 17px; font-size: 1rem; }
