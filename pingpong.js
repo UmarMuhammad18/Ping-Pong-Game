@@ -3,7 +3,18 @@
   const WORLD_H = 540;
   const FIXED_DT = 1 / 60;
   const MAX_FRAME_DT = 0.1;
-  const PADDLE_W = 14;
+  const PADDLE_INSET = 83;
+  const BLADE_W = 56;
+  const BLADE_STEPS = 48;
+  // Local x runs from the hitting tip toward the handle. One rim for art and physics.
+  const BLADE_RIM = Array.from({ length: BLADE_STEPS }, (_, i) => {
+    const a = i * 2 * Math.PI / BLADE_STEPS;
+    return { x: (1 + Math.cos(a)) * BLADE_W / 2, y: Math.sin(a) / 2 };
+  });
+  const PADDLE_COLORS = {
+    player: { light: "#b9ecfa", dark: "#4586ac", seam: "#dcf7ff" },
+    cpu: { light: "#ffd0a7", dark: "#bc6954", seam: "#ffe8cb" },
+  };
   const BALL_R = 9;
   const PLAYER_SPEED = 720;
   const READY_TIME = 1.25;
@@ -257,8 +268,8 @@
       this.floaters = [];
       this.trauma = 0;
       this.hitstop = 0;
-      this.paddleSquashL = 1;
-      this.paddleSquashR = 1;
+      this.paddleFlashL = 0;
+      this.paddleFlashR = 0;
       this.reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       this.shakeEnabled = true;
     }
@@ -278,8 +289,8 @@
     step(dt) {
       this.trauma = Math.max(0, this.trauma - dt * 1.8);
       this.hitstop = Math.max(0, this.hitstop - dt);
-      this.paddleSquashL += (1 - this.paddleSquashL) * (1 - Math.exp(-14 * dt));
-      this.paddleSquashR += (1 - this.paddleSquashR) * (1 - Math.exp(-14 * dt));
+      this.paddleFlashL *= Math.exp(-14 * dt);
+      this.paddleFlashR *= Math.exp(-14 * dt);
       for (const p of this.pool) {
         if (!p.alive) continue;
         p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 80 * dt;
@@ -317,8 +328,8 @@
       this.progress = 0;
       this.rally = 0;
       this.longestRally = 0;
-      this.left = { x: 28, y: WORLD_H / 2 - 55, w: PADDLE_W, h: 110, vy: 0 };
-      this.right = { x: WORLD_W - 28 - PADDLE_W, y: WORLD_H / 2 - 55, w: PADDLE_W, h: 110, vy: 0 };
+      this.left = { front: PADDLE_INSET, side: -1, y: WORLD_H / 2 - 55, h: 110, vy: 0 };
+      this.right = { front: WORLD_W - PADDLE_INSET, side: 1, y: WORLD_H / 2 - 55, h: 110, vy: 0 };
       this.balls = [];
       this.power = null;
       this.activePower = null;
@@ -512,7 +523,7 @@
           // Beginner reacts to the ball on its half instead of predicting the bounce.
           this.aiTarget = approaching?.x > WORLD_W * 0.54 ? approaching.y : WORLD_H / 2;
         } else if (approaching) {
-          const t = (this.right.x - approaching.x) / Math.max(approaching.dx, 1);
+          const t = (this.right.front - approaching.x) / Math.max(approaching.dx, 1);
           let pred = approaching.y + approaching.dy * t;
           const period = WORLD_H * 2;
           pred = ((pred % period) + period) % period;
@@ -535,8 +546,8 @@
       if (b.trail.length > 8) b.trail.shift();
       if (b.y - b.r <= 0) { b.y = b.r; b.dy = Math.abs(b.dy); audio.sfxWall(); this.juice.burst(b.x, 4, "#c4c4cc", 8, 140); }
       else if (b.y + b.r >= WORLD_H) { b.y = WORLD_H - b.r; b.dy = -Math.abs(b.dy); audio.sfxWall(); this.juice.burst(b.x, WORLD_H - 4, "#c4c4cc", 8, 140); }
-      if (b.dx < 0 && this.hitPaddle(b, this.left)) { this.bounce(b, this.left, 1); this.juice.paddleSquashL = 0.78; this.onRallyHit(b, -0.7); }
-      else if (b.dx > 0 && this.hitPaddle(b, this.right)) { this.bounce(b, this.right, -1); this.juice.paddleSquashR = 0.78; this.onRallyHit(b, 0.7); }
+      if (b.dx < 0 && this.hitPaddle(b, this.left)) { this.bounce(b, this.left, 1); this.juice.paddleFlashL = 1; this.onRallyHit(b, -0.7); }
+      else if (b.dx > 0 && this.hitPaddle(b, this.right)) { this.bounce(b, this.right, -1); this.juice.paddleFlashR = 1; this.onRallyHit(b, 0.7); }
       if (this.power && Math.hypot(b.x - this.power.x, b.y - this.power.y) < 22 + b.r) {
         const k = this.power.kind; this.power = null; this.grantPower(k);
       }
@@ -544,13 +555,33 @@
       else if (b.x - b.r > WORLD_W) { this.removeBall(b); if (!this.balls.length) this.onPlayerPoint(); }
     }
     removeBall(b) { this.balls = this.balls.filter((x) => x !== b); }
+    bladeOverlaps(x, y, r, h) {
+      if (x < -r || x > BLADE_W + r || Math.abs(y) > h / 2 + r) return false;
+      const rr = r * r;
+      let inside = true;
+      for (let i = 0; i < BLADE_STEPS; i++) {
+        const a = BLADE_RIM[i], b = BLADE_RIM[(i + 1) % BLADE_STEPS];
+        const dx = b.x - a.x, dy = (b.y - a.y) * h;
+        const px = x - a.x, py = y - a.y * h;
+        if (dx * py - dy * px < 0) inside = false;
+        const t = clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1);
+        if ((px - t * dx) ** 2 + (py - t * dy) ** 2 <= rr) return true;
+      }
+      return inside;
+    }
     hitPaddle(b, p) {
-      const nx = clamp(b.x, p.x, p.x + p.w);
-      const ny = clamp(b.y, p.y, p.y + p.h);
-      return (b.x - nx) ** 2 + (b.y - ny) ** 2 <= b.r * b.r;
+      return this.bladeOverlaps((b.x - p.front) * p.side, b.y - p.y - p.h / 2, b.r, p.h);
     }
     bounce(b, p, dir) {
-      b.x = dir > 0 ? p.x + p.w + b.r + 0.2 : p.x - b.r - 0.2;
+      // Release at this height's curved rim, not at the tip's collision plane.
+      const y = b.y - p.y - p.h / 2;
+      let outside = -b.r - 1, inside = (b.x - p.front) * p.side;
+      for (let i = 0; i < 12; i++) {
+        const mid = (outside + inside) / 2;
+        if (this.bladeOverlaps(mid, y, b.r, p.h)) inside = mid;
+        else outside = mid;
+      }
+      b.x = p.front + p.side * (outside - 0.15);
       const rel = (b.y - (p.y + p.h / 2)) / (p.h / 2);
       const spin = clamp(p.vy / 900, -0.35, 0.35);
       const ang = clamp(rel * 0.95 + spin, -1.05, 1.05) + rand(-0.05, 0.05);
@@ -639,8 +670,8 @@
       ctx.fillStyle = g; ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
       ctx.fillStyle = "#123244";
       for (let i = 0; i < WORLD_H; i += 24) ctx.fillRect(WORLD_W / 2 - 2, i, 4, 12);
-      this.drawPaddle(this.left, "#9fd8f6", this.juice.paddleSquashL);
-      this.drawPaddle(this.right, "#f6b38b", this.juice.paddleSquashR);
+      this.drawPaddle(this.left, PADDLE_COLORS.player, this.juice.paddleFlashL);
+      this.drawPaddle(this.right, PADDLE_COLORS.cpu, this.juice.paddleFlashR);
       const visualScale = Math.max(0.1, this.displayScale);
       if (this.power) {
         const r = Math.max(13, 7 / visualScale);
@@ -653,9 +684,11 @@
           ctx.fillStyle = `rgba(231,246,255,${((i + 1) / b.trail.length) * 0.18})`;
           ctx.beginPath(); ctx.arc(t.x, t.y, b.r * 0.7, 0, Math.PI * 2); ctx.fill();
         });
-        const r = Math.max(b.r, 4.5 / visualScale);
-        ctx.fillStyle = "#94cce7"; ctx.beginPath(); ctx.arc(b.x, b.y, r + 1 / visualScale, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
+        const halo = Math.max(b.r + 2, 5 / visualScale);
+        const glow = ctx.createRadialGradient(b.x, b.y, b.r, b.x, b.y, halo);
+        glow.addColorStop(0, "#94cce7c0"); glow.addColorStop(1, "#94cce700");
+        ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(b.x, b.y, halo, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
       }
       for (const p of this.juice.pool) {
         if (!p.alive) continue;
@@ -671,10 +704,45 @@
       }
       if (this.mode === "paused") { ctx.fillStyle = "rgba(11, 18, 32, 0.55)"; ctx.fillRect(0, 0, WORLD_W, WORLD_H); }
     }
-    drawPaddle(p, color, squash) {
-      const h = p.h * squash;
-      this.ctx.fillStyle = color;
-      this.ctx.fillRect(p.x, p.y + (p.h - h) / 2, p.w, h);
+    drawPaddle(p, color, flash) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.translate(p.front, p.y + p.h / 2);
+      ctx.scale(p.side, 1);
+      // The grip faces the baseline and sits underneath the playable blade.
+      const grip = ctx.createLinearGradient(0, -10, 0, 10);
+      grip.addColorStop(0, "#f2c899"); grip.addColorStop(0.45, "#c38b61"); grip.addColorStop(1, "#76503e");
+      ctx.fillStyle = grip;
+      ctx.beginPath();
+      ctx.roundRect(43, -11, 35, 22, [3, 6, 6, 3]);
+      ctx.fill();
+      ctx.fillStyle = "#654940"; ctx.fillRect(58, -5, 16, 2.5);
+      ctx.fillStyle = color.seam; ctx.fillRect(58, 1, 16, 2);
+
+      const blade = (inset) => {
+        ctx.beginPath();
+        BLADE_RIM.forEach((point, i) => {
+          const x = inset + point.x * (1 - 2 * inset / BLADE_W);
+          const y = point.y * (p.h - 2 * inset);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+      };
+      ctx.fillStyle = "#f4cba5"; blade(0); ctx.fill();
+      const rubber = ctx.createLinearGradient(3, -p.h / 2, BLADE_W, p.h / 2);
+      rubber.addColorStop(0, color.light); rubber.addColorStop(1, color.dark);
+      ctx.fillStyle = rubber; blade(2.5); ctx.fill();
+      ctx.strokeStyle = color.seam;
+      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 0.62;
+      ctx.beginPath();
+      ctx.ellipse(BLADE_W / 2, 0, BLADE_W / 2 - 6.5, p.h / 2 - 6.5, 0, Math.PI * 0.73, Math.PI * 1.33);
+      ctx.stroke();
+      if (flash > 0.02) {
+        ctx.globalAlpha = flash * 0.42;
+        ctx.fillStyle = "#fff"; blade(0); ctx.fill();
+      }
+      ctx.restore();
     }
   }
 
