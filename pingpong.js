@@ -18,6 +18,7 @@
   const BALL_R = 9;
   const PLAYER_SPEED = 720;
   const READY_TIME = 1.25;
+  const INTRO_MS = 850;
   const LIVES = 5;
   const STORAGE_KEY = "simple-pong-v2";
   const POWER_DURATION = 7;
@@ -390,7 +391,7 @@
         const inp = this.input.sample();
         this.handleMeta(inp);
         while (this.acc >= FIXED_DT) { this.update(FIXED_DT, inp); this.acc -= FIXED_DT; }
-        this.draw();
+        if (this.mode !== "menu") this.draw();
         requestAnimationFrame(loop);
       };
       requestAnimationFrame(loop);
@@ -427,6 +428,14 @@
       this.mode = "playing";
       this.onHud();
       this.input.focus();
+    }
+    goHome() {
+      this.input.reset();
+      audio.stopMusic();
+      speech.cancel();
+      this.persist();
+      this.mode = "menu";
+      this.onHud();
     }
     pause() {
       if (this.mode !== "playing" && this.mode !== "levelup") return;
@@ -784,12 +793,19 @@
   const canvas = byId("game");
   const game = new Game(canvas, canvas);
   const overlay = byId("overlay");
-  const panels = { menu: byId("menuPanel"), pause: byId("pausePanel"), over: byId("overPanel") };
+  const panels = { pause: byId("pausePanel"), over: byId("overPanel") };
+  const broadcast = byId("broadcast");
+  const loadingScreen = byId("loadingScreen");
+  const homeScreen = byId("homeScreen");
+  const matchScreen = byId("pong");
+  const playBtn = byId("playBtn");
+  const homeSettingsBtn = byId("homeSettingsBtn");
   const pauseBtn = byId("pauseBtn");
   const controls = byId("paddle-controls");
   const settingsBtn = byId("settingsBtn");
   const settingsDialog = byId("settingsDialog");
   let lastMode = "menu";
+  let introDone = false;
 
   function text(id, value) {
     const node = byId(id);
@@ -812,7 +828,13 @@
     text("lives", `${h.lives} ${h.lives === 1 ? "life" : "lives"}`);
     text("target", `Target ${h.progress}/${h.progressMax}`);
     byId("progress").style.width = `${100 * h.progress / h.progressMax}%`;
-    text("menuStats", `Best ${h.highscore} · Highest court ${h.bestLevel}`);
+    const atHome = h.mode === "menu";
+    broadcast.hidden = !atHome;
+    homeScreen.hidden = !atHome || !introDone;
+    matchScreen.hidden = atHome;
+    if (!atHome && lastMode === "menu") game.resize();
+    text("homeBest", h.highscore);
+    text("homeBestCourt", String(h.bestLevel).padStart(2, "0"));
     const inRun = ["playing", "levelup", "paused"].includes(h.mode);
     pauseBtn.hidden = !inRun;
     text("pauseBtn", h.mode === "paused" ? "Resume" : "Pause");
@@ -827,8 +849,7 @@
       : h.mode === "playing" && h.ready ? "Get ready" : "";
     text("courtCue", cue);
     byId("courtCue").hidden = !cue;
-    if (h.mode === "menu") showPanel("menu");
-    else if (h.mode === "paused") {
+    if (h.mode === "paused") {
       showPanel("pause");
       if (lastMode !== "paused" && !game.settingsOpen) byId("resumeBtn").focus({ preventScroll: true });
     } else if (h.mode === "gameover") {
@@ -841,17 +862,32 @@
   }
 
   game.onHud = renderHud;
-  game.startLoop();
+  text("homeCourtCount", LEVELS.length);
+  text("homeLives", LIVES);
   renderHud();
+  setTimeout(() => {
+    introDone = true;
+    loadingScreen.hidden = true;
+    renderHud();
+  }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 200 : INTRO_MS);
   window.addEventListener("resize", () => game.resize());
   new ResizeObserver(() => game.resize()).observe(canvas);
 
-  byId("playBtn").onclick = () => game.beginRun();
+  playBtn.onclick = () => {
+    game.beginRun();
+    game.startLoop();
+  };
+  function returnHome() {
+    game.goHome();
+    playBtn.focus({ preventScroll: true });
+  }
+  byId("pauseHomeBtn").onclick = returnHome;
+  byId("overHomeBtn").onclick = returnHome;
   byId("resumeBtn").onclick = () => game.resume();
   byId("restartBtn").onclick = () => game.beginRun();
   byId("againBtn").onclick = () => game.beginRun();
   pauseBtn.onclick = () => { if (game.mode === "paused") game.resume(); else game.pause(); };
-  settingsBtn.onclick = () => {
+  function openSettings() {
     game.settingsOpen = true;
     game.pause();
     game.input.reset();
@@ -866,12 +902,14 @@
     byId("speechNote").hidden = canSpeak;
     renderHud();
     settingsDialog.showModal();
-  };
+  }
+  settingsBtn.onclick = homeSettingsBtn.onclick = openSettings;
   byId("closeSettings").onclick = () => settingsDialog.close();
   settingsDialog.addEventListener("close", () => {
     game.settingsOpen = false;
     renderHud();
-    (game.mode === "paused" ? byId("resumeBtn") : settingsBtn).focus({ preventScroll: true });
+    const restoreFocus = game.mode === "menu" ? homeSettingsBtn : game.mode === "paused" ? byId("resumeBtn") : settingsBtn;
+    restoreFocus.focus({ preventScroll: true });
   });
   for (const id of ["volMaster", "volSfx", "volMusic"]) {
     document.getElementById(id).oninput = (e) => {
