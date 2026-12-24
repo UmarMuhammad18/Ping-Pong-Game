@@ -13,21 +13,22 @@ The original navy court, dashed net, and ice / clay paddles are still the look. 
 ## Features
 
 - **10 progressive levels** — Beginner through Legend, each with its own ball speed, CPU speed, paddle height, and points to advance
+- **Courtside commentary**: live calls for rallies, power-ups, scoring and last-life saves. Read-aloud is off by default and requires a local English voice.
 - **Five lives** — a point against you costs a life; run ends at zero
 - **Power-ups** — Wide, Slow, Multi, Magnet, Burst (spawn mid-rally)
-- **Adaptive CPU** — predicts the bounce, then adds error that tightens each court
+- **Adaptive CPU** — reacts on the first court; later courts predict the bounce and get more accurate
 - **Working high score** — best score and highest court saved in LocalStorage
 - **Sound** — hit, wall, score, level-up, and a light music loop (mute in Settings)
 - **Mobile** — drag the court or hold the on-screen paddle buttons
 - **Desktop** — mouse follow, W/S or arrows, Space to pause, R to restart, gamepad
-- **Responsive court** — letterboxed canvas that fills phone and desktop viewports
+- **Responsive court** — readable scoreboard and touch controls directly beneath the court
 
 ## How to play
 
 You control the **left paddle** (ice blue). The computer controls the **right paddle** (clay).
 
-1. Send the ball past the CPU to score.
-2. Reach the level's point target (progress bar) to advance.
+1. Get ready for the opening serve. Hit with the edge of your paddle to aim.
+2. Send the ball past the CPU to score. One point clears Beginner; use the scoreboard target to track later courts.
 3. Lose a life when the ball gets past you.
 4. Clear all 10 courts — or set a new high score before you run out of lives.
 
@@ -49,7 +50,7 @@ Orbs appear on the court during a rally. Hit one to activate it for a few second
 
 | Level | Name | Ball speed | CPU speed | Paddle height | Points to advance |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Beginner | 320 | 280 | 118 | 3 |
+| 1 | Beginner | 320 | 175 | 118 | 1 |
 | 2 | Novice | 350 | 310 | 108 | 3 |
 | 3 | Rookie | 380 | 340 | 98 | 3 |
 | 4 | Amateur | 410 | 370 | 90 | 4 |
@@ -65,8 +66,8 @@ Orbs appear on the court during a rally. Hit one to activate it for a few second
 | Action | Input |
 | --- | --- |
 | Move paddle | Mouse over the court, W / S, ↑ / ↓, drag, or hold ▲ / ▼ |
-| Pause / resume | Space, Esc, P, or the Pause button |
-| Restart | R |
+| Pause / resume | Space with the court focused; Esc, P, or the Pause / Resume buttons |
+| Restart | R while paused or after a run |
 | Volume & shake | Settings |
 
 On a phone, drag vertically on the court or hold the paddle buttons under the canvas.

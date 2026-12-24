@@ -7,63 +7,147 @@
   <link rel="stylesheet" href="pingpong.css" />
 </head>
 <body>
-  <div class="wrap">
+  <noscript><style>#broadcast { display: none; }</style><p>Simple Pong needs JavaScript to run.</p></noscript>
+  <main class="broadcast-shell" id="broadcast">
+    <section class="loading-screen" id="loadingScreen" aria-label="Loading Simple Pong">
+      <div class="signal-card">
+        <div class="signal-icon" aria-hidden="true">
+          <svg viewBox="0 0 68 68" fill="none"><circle cx="34" cy="34" r="30" stroke="currentColor" stroke-opacity=".18"/><path d="M17 34a17 17 0 0 1 34 0m-26 0a9 9 0 0 1 18 0m-26 0a17 17 0 0 0 34 0m-26 0a9 9 0 0 0 18 0" stroke="currentColor" stroke-width="1.5"/><circle cx="34" cy="34" r="3.4" fill="#ffab83"/></svg>
+        </div>
+        <p class="broadcast-label">Courtside Network</p>
+        <h1>Going on air</h1>
+        <p class="signal-status" role="status">Loading Simple Pong</p>
+        <div class="signal-track" aria-hidden="true"><span></span></div>
+      </div>
+    </section>
+
+    <section class="home-screen" id="homeScreen" aria-labelledby="homeTitle" hidden>
+      <div class="home-masthead">
+        <span class="broadcast-label"><span class="live-dot" aria-hidden="true"></span> Courtside Network</span>
+        <button class="home-settings" type="button" id="homeSettingsBtn">Settings</button>
+      </div>
+      <div class="home-hero">
+        <div class="home-copy">
+          <p class="broadcast-label home-preshow"><span>01</span> / Pre-match</p>
+          <h1 id="homeTitle">Simple<br/><em>Pong.</em></h1>
+          <p class="home-blurb">One point gets you past Beginner. How far can you go?</p>
+          <button type="button" class="primary home-play" id="playBtn">Play <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="home-art" aria-hidden="true">
+          <svg class="promo-art" viewBox="0 0 540 344" fill="none" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <pattern id="promoNet" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0H7M0 0V7" stroke="#91c6d2" stroke-opacity=".55" stroke-width="1.3"/></pattern>
+              <linearGradient id="promoTable" x1="80" y1="80" x2="470" y2="290" gradientUnits="userSpaceOnUse"><stop stop-color="#14345a"/><stop offset="1" stop-color="#0b6171"/></linearGradient>
+              <linearGradient id="promoPaddle" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#ffac85"/><stop offset="1" stop-color="#dc614b"/></linearGradient>
+              <pattern id="promoDots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".5" fill="#541f25" fill-opacity=".65"/></pattern>
+            </defs>
+            <path d="M24 24h15m-15 0v15m492-15h-15m15 0v15M24 320h15m-15 0v-15m492 15h-15m15 0v-15" stroke="#abd7df" stroke-opacity=".36"/>
+            <circle cx="276" cy="179" r="109" stroke="#89c9d3" stroke-opacity=".18" stroke-dasharray="2 5"/>
+            <circle cx="276" cy="179" r="140" stroke="#89c9d3" stroke-opacity=".18"/>
+            <path d="M143 78l302 58-89 136L34 201z" fill="#061a2d" transform="translate(0 9)" stroke="#265167" stroke-width="2"/>
+            <path d="M143 78l302 58-89 136L34 201z" fill="url(#promoTable)" stroke="#79d9e7" stroke-width="2"/>
+            <path d="M151 88l279 54-78 119L53 196zM95 143l296 63" stroke="#bcebf0" stroke-opacity=".75" stroke-width="1.5"/>
+            <path d="M290 106L195 236v-20l95-130z" fill="url(#promoNet)" stroke="#76d0dd" stroke-width="1.4"/>
+            <path d="M290 87l-95 130" stroke="#e8f6ec" stroke-width="3" stroke-linecap="round"/>
+            <path d="M294 84v25M191 214v25" stroke="#c1e2df" stroke-width="4" stroke-linecap="round"/>
+            <path d="M147 193c43-67 112-93 191-79" stroke="#f9f5e2" stroke-opacity=".6" stroke-dasharray="2 6" stroke-linecap="round"/>
+            <circle cx="337" cy="114" r="16" fill="#eafbdf" fill-opacity=".11"/><circle cx="337" cy="114" r="8" fill="#fbf6e8"/>
+            <g transform="translate(431 216) rotate(41)">
+              <path d="M-10 30h20l3 68q-13 8-26 0z" fill="#d5a375" stroke="#80554a" stroke-width="2"/>
+              <path d="M0 46v49" stroke="#f2c38f" stroke-width="3"/>
+              <ellipse cx="0" cy="3" rx="46" ry="52" fill="#101c29"/>
+              <ellipse rx="45" ry="50" fill="url(#promoPaddle)" stroke="#ffc79e" stroke-width="3"/>
+              <ellipse rx="40" ry="45" fill="url(#promoDots)" stroke="#ffd1aa" stroke-opacity=".58"/>
+            </g>
+          </svg>
+          <span class="art-upper">CAM 01 <i></i></span><span class="art-caption">Centre Court <span>◆</span> Match preview</span>
+        </div>
+      </div>
+      <dl class="home-scores" aria-label="Match and personal bests">
+        <div><dt>Courts</dt><dd id="homeCourtCount">10</dd></div>
+        <div><dt>Lives</dt><dd id="homeLives">5</dd></div>
+        <div><dt>Best score</dt><dd id="homeBest">0</dd></div>
+        <div><dt>Best court</dt><dd id="homeBestCourt">01</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <main class="wrap" id="pong" hidden>
     <header>
-      <h1>Simple Pong</h1>
+      <div>
+        <div class="broadcast-brand"><span class="live-dot" aria-hidden="true"></span> Court feed</div>
+        <h1>Simple Pong</h1>
+      </div>
       <div class="actions">
         <button type="button" id="pauseBtn" hidden>Pause</button>
         <button type="button" id="settingsBtn">Settings</button>
       </div>
     </header>
 
-    <div id="hud">
-      <div id="score">Player 0 — 0 Computer | Level 1: Beginner | Highscore 0</div>
-      <div id="meta">5 lives · drag the court, hold the paddle buttons, or use W/S and arrows</div>
-      <div class="bar"><div id="progress"></div></div>
-    </div>
+    <section id="hud" aria-label="Scoreboard">
+      <div class="scoreboard">
+        <span class="score player">You <strong id="playerScore">0</strong></span>
+        <span class="court-label" id="courtLabel">01 / 10 · Beginner</span>
+        <span class="score cpu"><strong id="cpuScore">0</strong> CPU</span>
+      </div>
+      <div class="match-meta">
+        <span id="lives">5 lives</span>
+        <span class="target"><span id="target">Target 0/1</span><span class="bar" aria-hidden="true"><span id="progress"></span></span></span>
+      </div>
+    </section>
 
     <div id="court">
-      <canvas id="game" width="960" height="540" tabindex="0" aria-label="Pong court"></canvas>
-
-      <div id="overlay" class="overlay">
-        <div class="panel" id="menuPanel">
-          <p class="kicker">10 levels</p>
-          <h2>Simple Pong</h2>
-          <p class="lede">Face an adaptive CPU across ten courts. Five lives. Power-ups spawn mid-rally. Beat Legend.</p>
-          <p class="stats" id="menuStats">Best 0 · Highest court 1</p>
-          <button type="button" class="primary" id="playBtn">Play</button>
-        </div>
-        <div class="panel" id="pausePanel" hidden>
+      <canvas id="game" width="960" height="540" tabindex="0" aria-label="Pong court" aria-describedby="controlsHelp"></canvas>
+      <div id="courtCue" class="court-cue" role="status" hidden></div>
+      <div id="overlay" class="overlay" hidden>
+        <section class="panel" id="pausePanel" aria-label="Paused" hidden>
           <h2>Paused</h2>
-          <p class="lede">Space resumes. R restarts.</p>
+          <p class="lede">Esc or P resumes. R restarts.</p>
           <div class="row">
             <button type="button" class="primary" id="resumeBtn">Resume</button>
             <button type="button" id="restartBtn">Restart</button>
+            <button type="button" id="pauseHomeBtn">Home</button>
           </div>
-        </div>
-        <div class="panel" id="overPanel" hidden>
+        </section>
+        <section class="panel" id="overPanel" aria-label="Run results" hidden>
           <h2 id="overTitle">Game over</h2>
           <p class="lede" id="overBody"></p>
-          <button type="button" class="primary" id="againBtn">Play again</button>
-        </div>
-        <div class="panel" id="settingsPanel" hidden>
-          <h2>Settings</h2>
-          <label>Master <input id="volMaster" type="range" min="0" max="1" step="0.01" /></label>
-          <label>SFX <input id="volSfx" type="range" min="0" max="1" step="0.01" /></label>
-          <label>Music <input id="volMusic" type="range" min="0" max="1" step="0.01" /></label>
-          <label class="check"><input id="shake" type="checkbox" /> Screen shake</label>
-          <button type="button" id="closeSettings">Done</button>
-        </div>
+          <div class="row">
+            <button type="button" class="primary" id="againBtn">Play again</button>
+            <button type="button" id="overHomeBtn">Home</button>
+          </div>
+        </section>
       </div>
     </div>
 
-    <div id="paddle-controls" hidden>
-      <button type="button" id="upBtn" aria-label="Move paddle up">▲</button>
-      <button type="button" id="downBtn" aria-label="Move paddle down">▼</button>
+    <div class="match-side">
+      <div id="paddle-controls" hidden>
+        <button type="button" id="upBtn" aria-label="Move paddle up">↑ Hold up</button>
+        <button type="button" id="downBtn" aria-label="Move paddle down">↓ Hold down</button>
+      </div>
+      <section class="commentary" aria-label="Match commentary">
+        <div class="commentary-top">
+          <span class="mic-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4m-3 0h6"/></svg></span>
+          <span class="commentary-name">Courtside</span>
+          <span class="commentary-tag" id="commentaryTag">Pre-match</span>
+          <span class="rally-stats" aria-label="Rally returns"><span id="rallyNow">Rally 0</span><span id="rallyBest">Best 0</span></span>
+        </div>
+        <p id="commentaryLine" role="status">Welcome courtside. One point gets you past Beginner.</p>
+      </section>
+      <p id="controlsHelp" class="controls-help"><span class="touch-help">Drag the court or hold a paddle button.</span><span class="keyboard-help">Move your mouse over the court or use W/S or ↑/↓. Space pauses.</span></p>
     </div>
+  </main>
 
-    <footer>Left: you · Right: CPU — drag the court, hold the paddle buttons, or use W/S and arrows. Space pauses.</footer>
-  </div>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Settings</h2>
+    <label for="volMaster">Master volume</label><input id="volMaster" type="range" min="0" max="1" step="0.01" />
+    <label for="volSfx">Sound effects</label><input id="volSfx" type="range" min="0" max="1" step="0.01" />
+    <label for="volMusic">Music</label><input id="volMusic" type="range" min="0" max="1" step="0.01" />
+    <label class="check"><input id="shake" type="checkbox" /> Screen shake</label>
+    <label class="check"><input id="spokenCommentary" type="checkbox" /> Read commentary aloud</label>
+    <p id="speechNote" class="speech-note" hidden>Voice isn't available on this device. The courtside feed still works.</p>
+    <button type="button" class="primary" id="closeSettings" autofocus>Done</button>
+  </dialog>
   <script src="pingpong.js"></script>
 </body>
 </html>
