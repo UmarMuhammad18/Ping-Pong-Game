@@ -1,3 +1,4 @@
 {
+  "git": { "deploymentEnabled": { "whimsi-polish": false } },
   "rewrites": [{ "source": "/(.*)", "destination": "/pingpong.html" }]
 }

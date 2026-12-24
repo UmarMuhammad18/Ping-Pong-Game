@@ -6,6 +6,7 @@
   const PADDLE_W = 14;
   const BALL_R = 9;
   const PLAYER_SPEED = 720;
+  const READY_TIME = 1.25;
   const LIVES = 5;
   const STORAGE_KEY = "simple-pong-v2";
   const POWER_DURATION = 7;
@@ -13,7 +14,7 @@
   const GAME_KEYS = new Set(["ArrowUp", "ArrowDown", "KeyW", "KeyS", "Space", "KeyR", "Escape", "KeyP"]);
 
   const LEVELS = [
-    { name: "Beginner", ballSpeed: 320, cpuSpeed: 280, paddleHeight: 118, pointsToAdvance: 3, aiError: 48, aiDelay: 0.28 },
+    { name: "Beginner", ballSpeed: 320, cpuSpeed: 175, paddleHeight: 118, pointsToAdvance: 1, aiError: 0, aiDelay: 0.16 },
     { name: "Novice", ballSpeed: 350, cpuSpeed: 310, paddleHeight: 108, pointsToAdvance: 3, aiError: 40, aiDelay: 0.24 },
     { name: "Rookie", ballSpeed: 380, cpuSpeed: 340, paddleHeight: 98, pointsToAdvance: 3, aiError: 34, aiDelay: 0.21 },
     { name: "Amateur", ballSpeed: 410, cpuSpeed: 370, paddleHeight: 90, pointsToAdvance: 4, aiError: 28, aiDelay: 0.18 },
@@ -26,10 +27,15 @@
   ];
 
   const POWER_LABEL = { wide: "WIDE", slow: "SLOW", multi: "MULTI", magnet: "MAGNET", burst: "BURST" };
+  const POWER_TIP = {
+    wide: "Your paddle is bigger", slow: "The ball moves slower", multi: "A second ball joined",
+    magnet: "The ball bends toward your paddle", burst: "Your hits are stronger",
+  };
+  const POWER_MARK = { wide: "W", slow: "S", multi: "M", magnet: "G", burst: "B" };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rand = (a, b) => a + Math.random() * (b - a);
 
-  const DEFAULT_SETTINGS = { master: 0.8, sfx: 0.9, music: 0.35, shake: true };
+  const DEFAULT_SETTINGS = { master: 0.8, sfx: 0.9, music: 0.35, shake: true, spokenCommentary: false };
 
   function loadSave() {
     try {
@@ -56,6 +62,7 @@
     function ensure() {
       if (ctx) return ctx;
       const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
       ctx = new AC({ latencyHint: "interactive" });
       master = ctx.createGain();
       sfxBus = ctx.createGain();
@@ -93,11 +100,8 @@
     return {
       unlock(s) {
         const c = ensure();
-        if (c.state === "suspended") void c.resume();
+        if (c?.state === "suspended") void c.resume();
         apply(s);
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible" && ctx?.state === "suspended") void ctx.resume();
-        });
       },
       apply,
       sfxHit(n, pan) { const f = 220 + n * 280 + (Math.random() * 30 - 15); beep(f, 0.09, "square", 0.12, pan); beep(f * 0.5, 0.12, "triangle", 0.08, pan); },
@@ -127,31 +131,66 @@
     };
   })();
 
+  const speech = (() => {
+    const engine = window.speechSynthesis;
+    let lastSpoken = -Infinity;
+    const voice = () => engine?.getVoices().find((v) => v.localService && /^en[-_]/i.test(v.lang));
+    return {
+      available: () => Boolean(voice() && window.SpeechSynthesisUtterance),
+      cancel() { if (engine?.speaking || engine?.pending) engine.cancel(); },
+      say(line, volume, important) {
+        const speaker = voice();
+        const now = performance.now();
+        if (!speaker || !window.SpeechSynthesisUtterance || volume <= 0 || (!important && (engine.speaking || now - lastSpoken < 2500))) return;
+        this.cancel();
+        const clip = new SpeechSynthesisUtterance(line);
+        clip.voice = speaker;
+        clip.volume = volume;
+        clip.rate = 1.05;
+        engine.speak(clip);
+        lastSpoken = now;
+      },
+    };
+  })();
+
   class Input {
     constructor() {
       this.keys = new Set();
       this.pointerY = null;
       this.holdDir = 0;
-      this.prevPause = false;
-      this.prevRestart = false;
+      this.pausePressed = false;
+      this.restartPressed = false;
+      this.mode = "menu";
       this.canvas = null;
       this.surface = null;
       this.pointerId = null;
       this.onKeyDown = (e) => {
-        if (GAME_KEYS.has(e.code)) { e.preventDefault(); e.stopPropagation(); }
-        this.keys.add(e.code);
+        if (!GAME_KEYS.has(e.code) || e.altKey || e.ctrlKey || e.metaKey) return;
+        const courtFocused = e.target === this.canvas;
+        if (this.mode === "playing" || this.mode === "levelup") {
+          if (!courtFocused) return;
+        } else if (this.mode === "paused") {
+          if (!(["Escape", "KeyP", "KeyR"].includes(e.code) || (courtFocused && e.code === "Space"))) return;
+        } else if (this.mode !== "gameover" || e.code !== "KeyR") return;
+        e.preventDefault();
+        if (e.code === "Space" || e.code === "Escape" || e.code === "KeyP") {
+          if (!e.repeat) this.pausePressed = true;
+        } else if (e.code === "KeyR") {
+          if (!e.repeat) this.restartPressed = true;
+        } else this.keys.add(e.code);
       };
       this.onKeyUp = (e) => this.keys.delete(e.code);
-      this.onBlur = () => { this.keys.clear(); this.holdDir = 0; };
+      this.onBlur = () => this.reset();
       this.onPointerDown = (e) => {
-        if (e.target.closest("button, a, input, [role='button']")) return;
+        if (this.mode !== "playing" || this.pointerId != null) return;
+        this.focus();
         this.pointerId = e.pointerId;
         this.surface?.setPointerCapture?.(e.pointerId);
         this.samplePointer(e);
         e.preventDefault();
       };
       this.onPointerMove = (e) => {
-        if (this.pointerId != null && e.pointerId !== this.pointerId) return;
+        if (this.mode !== "playing" || (this.pointerId != null && e.pointerId !== this.pointerId)) return;
         if (e.pointerType === "mouse") { this.samplePointer(e); return; }
         if (this.pointerId != null || e.buttons) this.samplePointer(e);
       };
@@ -178,6 +217,14 @@
       surface.addEventListener("pointercancel", this.onPointerUp);
       surface.addEventListener("pointerleave", this.onPointerLeave);
     }
+    reset() {
+      if (this.pointerId != null && this.surface?.hasPointerCapture(this.pointerId)) this.surface.releasePointerCapture(this.pointerId);
+      this.pointerId = null;
+      this.pointerY = null;
+      this.keys.clear();
+      this.holdDir = 0;
+      this.pausePressed = this.restartPressed = false;
+    }
     focus() { this.canvas?.focus({ preventScroll: true }); }
     samplePointer(e) {
       const rect = this.canvas.getBoundingClientRect();
@@ -198,12 +245,8 @@
         }
       } catch { /* ignore */ }
       moveY = clamp(moveY, -1, 1);
-      const pauseHeld = this.keys.has("Space") || this.keys.has("Escape") || this.keys.has("KeyP");
-      const restartHeld = this.keys.has("KeyR");
-      const pausePressed = pauseHeld && !this.prevPause;
-      const restartPressed = restartHeld && !this.prevRestart;
-      this.prevPause = pauseHeld;
-      this.prevRestart = restartHeld;
+      const { pausePressed, restartPressed } = this;
+      this.pausePressed = this.restartPressed = false;
       return { moveY, pointerY: moveY === 0 ? this.pointerY : null, pausePressed, restartPressed };
     }
   }
@@ -263,6 +306,9 @@
       this.settings = save.settings;
       this.juice.shakeEnabled = this.settings.shake;
       this.mode = "menu";
+      this.resumeMode = "playing";
+      this.settingsOpen = false;
+      this.readyT = 0;
       this.won = false;
       this.level = 1;
       this.playerScore = 0;
@@ -285,11 +331,16 @@
       this.transitionT = 0;
       this.running = false;
       this.onHud = () => {};
+      this.call = { tag: "Pre-match", line: "Welcome courtside. One point gets you past Beginner." };
       this.input.attach(canvas, surface);
       this.resize();
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") this.persist(); });
     }
     persist() { writeSave({ highscore: this.highscore, bestLevel: this.bestLevel, settings: this.settings }); }
+    comment(tag, line, important = false) {
+      this.call = { tag, line };
+      if (this.settings.spokenCommentary && !this.settingsOpen) speech.say(line, this.settings.master, important);
+    }
     setSettings(partial) {
       this.settings = { ...this.settings, ...partial };
       this.juice.shakeEnabled = this.settings.shake;
@@ -303,21 +354,17 @@
         mode: this.mode, playerScore: this.playerScore, cpuScore: this.cpuScore, lives: this.lives,
         level: this.level, levelName: lv.name, progress: this.progress, progressMax: lv.pointsToAdvance,
         highscore: this.highscore, rally: this.rally, powerUp: this.activePower, powerLeft: this.powerLeft,
-        won: this.won, settings: this.settings, longestRally: this.longestRally, bestLevel: this.bestLevel,
+        call: this.call, ready: this.readyT > 0, won: this.won, settings: this.settings, longestRally: this.longestRally, bestLevel: this.bestLevel,
       };
     }
     resize() {
-      const parent = this.canvas.parentElement;
-      const maxW = parent?.clientWidth || window.innerWidth;
-      const maxH = parent?.clientHeight || window.innerHeight;
-      const scale = Math.min(maxW / WORLD_W, maxH / WORLD_H);
-      const cssW = Math.max(1, Math.floor(WORLD_W * scale));
-      const cssH = Math.max(1, Math.floor(WORLD_H * scale));
+      const { width, height } = this.canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.canvas.style.width = cssW + "px";
-      this.canvas.style.height = cssH + "px";
-      this.canvas.width = Math.floor(cssW * dpr);
-      this.canvas.height = Math.floor(cssH * dpr);
+      const w = Math.max(1, Math.round(width * dpr));
+      const h = Math.max(1, Math.round(height * dpr));
+      if (this.canvas.width !== w) this.canvas.width = w;
+      if (this.canvas.height !== h) this.canvas.height = h;
+      this.displayScale = width / WORLD_W;
     }
     startLoop() {
       if (this.running) return;
@@ -328,7 +375,7 @@
         let dt = Math.min((t - this.last) / 1000, MAX_FRAME_DT);
         this.last = t;
         this.acc += dt;
-        this.time = t / 1000;
+        if (this.mode !== "paused" && !this.settingsOpen) this.time += dt;
         const inp = this.input.sample();
         this.handleMeta(inp);
         while (this.acc >= FIXED_DT) { this.update(FIXED_DT, inp); this.acc -= FIXED_DT; }
@@ -338,9 +385,10 @@
       requestAnimationFrame(loop);
     }
     handleMeta(inp) {
-      if (this.mode === "playing" && inp.pausePressed) { this.pause(); audio.sfxUi(); }
-      else if (this.mode === "paused" && inp.pausePressed) { this.resume(); audio.sfxUi(); }
-      else if (this.mode === "gameover" && inp.restartPressed) this.beginRun();
+      if (this.settingsOpen) return;
+      if ((this.mode === "playing" || this.mode === "levelup") && inp.pausePressed) this.pause();
+      else if (this.mode === "paused" && inp.pausePressed) this.resume();
+      else if ((this.mode === "paused" || this.mode === "gameover") && inp.restartPressed) this.beginRun();
     }
     beginRun() {
       audio.unlock(this.settings);
@@ -350,22 +398,42 @@
       this.playerScore = 0;
       this.cpuScore = 0;
       this.lives = LIVES;
+      this.lastLifeSaveCalled = false;
       this.progress = 0;
       this.rally = 0;
       this.longestRally = 0;
       this.activePower = null;
       this.powerLeft = 0;
       this.power = null;
+      this.juice = new Juice();
+      this.juice.shakeEnabled = this.settings.shake;
       this.applyLevel();
       this.left.y = (WORLD_H - this.left.h) / 2;
       this.right.y = (WORLD_H - this.right.h) / 2;
-      this.serve(Math.random() > 0.5);
+      this.input.reset();
+      this.serve(false, READY_TIME);
+      this.comment("Opening serve", "Here comes the first serve. Catch it with the edge of your paddle to aim.", true);
       this.mode = "playing";
+      this.onHud();
       this.input.focus();
+    }
+    pause() {
+      if (this.mode !== "playing" && this.mode !== "levelup") return;
+      this.resumeMode = this.mode;
+      this.mode = "paused";
+      this.input.reset();
+      audio.stopMusic();
+      speech.cancel();
       this.onHud();
     }
-    pause() { if (this.mode === "playing") { this.mode = "paused"; this.onHud(); } }
-    resume() { if (this.mode === "paused") { this.mode = "playing"; this.onHud(); } }
+    resume() {
+      if (this.settingsOpen || this.mode !== "paused") return;
+      this.mode = this.resumeMode;
+      this.input.reset();
+      audio.startMusic();
+      this.onHud();
+      this.input.focus();
+    }
     applyLevel() {
       const lv = LEVELS[this.level - 1];
       this.left.h = lv.paddleHeight;
@@ -373,8 +441,11 @@
       this.left.y = clamp(this.left.y, 0, WORLD_H - this.left.h);
       this.right.y = clamp(this.right.y, 0, WORLD_H - this.right.h);
       this.progress = 0;
+      this.aiDelay = 0;
+      this.aiTarget = WORLD_H / 2;
     }
-    serve(towardRight) {
+    serve(towardRight, delay = 0) {
+      this.readyT = delay;
       const lv = LEVELS[this.level - 1];
       const angle = rand(-0.55, 0.55);
       const speed = lv.ballSpeed * (this.activePower === "slow" ? 0.62 : 1);
@@ -385,6 +456,7 @@
       this.powerLeft = POWER_DURATION;
       audio.sfxPower();
       this.juice.pop(WORLD_W / 2, 90, POWER_LABEL[kind], "#38bdf8");
+      this.comment("Power-up", `${POWER_LABEL[kind]} is in play. ${POWER_TIP[kind]}.`, true);
       if (kind === "wide") this.left.h = Math.min(LEVELS[this.level - 1].paddleHeight * 1.55, 170);
       if (kind === "multi" && this.balls[0]) {
         const b = this.balls[0];
@@ -400,10 +472,11 @@
       this.onHud();
     }
     update(dt, inp) {
+      if (this.settingsOpen || this.mode === "paused") return;
       this.juice.step(dt);
       if (this.mode === "levelup") {
         this.transitionT -= dt;
-        if (this.transitionT <= 0) { this.mode = "playing"; this.serve(Math.random() > 0.5); this.onHud(); }
+        if (this.transitionT <= 0) { this.mode = "playing"; this.serve(Math.random() > 0.5, 0.8); this.onHud(); }
         return;
       }
       if (this.mode !== "playing" || this.juice.hitstop > 0) return;
@@ -415,6 +488,11 @@
       }
       this.left.y = clamp(this.left.y, 0, WORLD_H - this.left.h);
       this.left.vy = (this.left.y - prevY) / dt;
+      if (this.readyT > 0) {
+        this.readyT = Math.max(0, this.readyT - dt);
+        if (this.readyT === 0) this.onHud();
+        return;
+      }
       this.updateAi(dt);
       if (this.activePower) {
         this.powerLeft -= dt;
@@ -422,7 +500,7 @@
       }
       if (this.power) { this.power.life -= dt; if (this.power.life <= 0) this.power = null; }
       for (const b of [...this.balls]) this.stepBall(b, dt);
-      if (this.balls.length === 0) this.serve(true);
+      if (this.mode === "playing" && this.balls.length === 0) this.serve(true);
     }
     updateAi(dt) {
       const lv = LEVELS[this.level - 1];
@@ -430,7 +508,10 @@
       this.aiDelay -= dt;
       if (this.aiDelay <= 0) {
         this.aiDelay = lv.aiDelay * (0.7 + Math.random() * 0.6);
-        if (approaching) {
+        if (this.level === 1) {
+          // Beginner reacts to the ball on its half instead of predicting the bounce.
+          this.aiTarget = approaching?.x > WORLD_W * 0.54 ? approaching.y : WORLD_H / 2;
+        } else if (approaching) {
           const t = (this.right.x - approaching.x) / Math.max(approaching.dx, 1);
           let pred = approaching.y + approaching.dy * t;
           const period = WORLD_H * 2;
@@ -484,6 +565,12 @@
     onRallyHit(b, pan) {
       this.rally += 1;
       this.longestRally = Math.max(this.longestRally, this.rally);
+      if (this.lives === 1 && pan < 0 && !this.lastLifeSaveCalled) {
+        this.lastLifeSaveCalled = true;
+        this.comment("Last-life save", "What a save! Still in it on one life.", true);
+      } else if (this.rally === 3 || this.rally === 6 || this.rally % 10 === 0) {
+        this.comment("Rally watch", `${this.rally} returns and counting. Neither paddle is giving in.`);
+      }
       const speedN = clamp(b.speed / 700, 0, 1);
       audio.sfxHit(speedN, pan);
       this.juice.addTrauma(0.12 + speedN * 0.12);
@@ -510,10 +597,14 @@
       if (this.progress >= lv.pointsToAdvance) {
         if (this.level >= LEVELS.length) this.finish(true);
         else {
-          this.level += 1; this.applyLevel(); this.mode = "levelup"; this.transitionT = 1.35;
+          this.level += 1; this.applyLevel(); this.bumpHigh(); this.mode = "levelup"; this.transitionT = 1.35;
+          this.comment("Court cleared", `That does it! Next up: Court ${this.level}, ${LEVELS[this.level - 1].name}.`, true);
           audio.sfxLevel(); this.juice.addTrauma(0.55); this.juice.burst(WORLD_W / 2, WORLD_H / 2, "#9fd8f6", 24, 240);
         }
-      } else this.serve(false);
+      } else {
+        this.comment("Point to you", `${this.progress} of ${lv.pointsToAdvance} points needed on this court.`);
+        this.serve(false);
+      }
       this.onHud();
     }
     onCpuPoint() {
@@ -522,11 +613,19 @@
       this.juice.addTrauma(0.5);
       this.juice.pop(WORLD_W * 0.65, WORLD_H / 2, "FAULT", "#f6b38b");
       if (this.lives <= 0) this.finish(false);
-      else this.serve(true);
+      else {
+        if (this.lives === 1) this.comment("Last life", "One life left. Every return counts now.", true);
+        else this.comment("Point to CPU", `The CPU takes that one. ${this.lives} lives left.`);
+        this.serve(true);
+      }
       this.onHud();
     }
     finish(won) {
-      this.won = won; this.mode = "gameover"; this.bumpHigh();
+      this.won = won; this.mode = "gameover";
+      const best = this.playerScore > 0 && this.playerScore >= this.highscore;
+      this.bumpHigh();
+      this.comment("Full time", won ? "Legend goes down. That's all ten courts cleared!"
+        : `That's the run. ${this.playerScore} ${this.playerScore === 1 ? "point" : "points"} and Court ${this.level}${best ? ", matching your best score or better" : ""}.`, true);
       audio.sfxOver(won); audio.stopMusic(); this.onHud();
     }
     draw() {
@@ -542,17 +641,21 @@
       for (let i = 0; i < WORLD_H; i += 24) ctx.fillRect(WORLD_W / 2 - 2, i, 4, 12);
       this.drawPaddle(this.left, "#9fd8f6", this.juice.paddleSquashL);
       this.drawPaddle(this.right, "#f6b38b", this.juice.paddleSquashR);
+      const visualScale = Math.max(0.1, this.displayScale);
       if (this.power) {
-        ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(this.power.x, this.power.y, 10, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#031323"; ctx.font = "700 9px Inter, system-ui, Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(this.power.kind[0].toUpperCase(), this.power.x, this.power.y + 0.5);
+        const r = Math.max(13, 7 / visualScale);
+        ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(this.power.x, this.power.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#031323"; ctx.font = `700 ${r * 1.25}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(POWER_MARK[this.power.kind], this.power.x, this.power.y + 0.5);
       }
       for (const b of this.balls) {
         b.trail.forEach((t, i) => {
           ctx.fillStyle = `rgba(231,246,255,${((i + 1) / b.trail.length) * 0.18})`;
           ctx.beginPath(); ctx.arc(t.x, t.y, b.r * 0.7, 0, Math.PI * 2); ctx.fill();
         });
-        ctx.fillStyle = "#e7f6ff"; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+        const r = Math.max(b.r, 4.5 / visualScale);
+        ctx.fillStyle = "#94cce7"; ctx.beginPath(); ctx.arc(b.x, b.y, r + 1 / visualScale, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
       }
       for (const p of this.juice.pool) {
         if (!p.alive) continue;
@@ -562,19 +665,9 @@
         ctx.globalAlpha = 1;
       }
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = "#bfe9ff"; ctx.font = "bold 20px Inter, system-ui, Arial";
-      ctx.fillText(`Level ${this.level}: ${LEVELS[this.level - 1].name}`, WORLD_W / 2, 28);
-      ctx.font = "bold 36px Inter, system-ui, Arial";
-      ctx.fillStyle = "#9fd8f6"; ctx.fillText(String(this.playerScore), WORLD_W / 2 - 100, 62);
-      ctx.fillStyle = "#f6b38b"; ctx.fillText(String(this.cpuScore), WORLD_W / 2 + 100, 62);
       for (const f of this.juice.floaters) {
         ctx.globalAlpha = f.life / f.max; ctx.fillStyle = f.color;
         ctx.font = "600 18px Inter, system-ui, Arial"; ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1;
-      }
-      if (this.mode === "levelup") {
-        ctx.fillStyle = "rgba(11, 18, 32, 0.72)"; ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-        ctx.fillStyle = "#e6eef7"; ctx.font = "600 32px Inter, system-ui, Arial";
-        ctx.fillText(`Level ${this.level}: ${LEVELS[this.level - 1].name}`, WORLD_W / 2, WORLD_H / 2);
       }
       if (this.mode === "paused") { ctx.fillStyle = "rgba(11, 18, 32, 0.55)"; ctx.fillRect(0, 0, WORLD_W, WORLD_H); }
     }
@@ -585,83 +678,124 @@
     }
   }
 
-  const canvas = document.getElementById("game");
-  const court = document.getElementById("court");
-  const game = new Game(canvas, court);
-  const overlay = document.getElementById("overlay");
-  const panels = {
-    menu: document.getElementById("menuPanel"),
-    pause: document.getElementById("pausePanel"),
-    over: document.getElementById("overPanel"),
-    settings: document.getElementById("settingsPanel"),
-  };
-  const pauseBtn = document.getElementById("pauseBtn");
-  const controls = document.getElementById("paddle-controls");
-  let settingsOpen = false;
+  const byId = (id) => document.getElementById(id);
+  const canvas = byId("game");
+  const game = new Game(canvas, canvas);
+  const overlay = byId("overlay");
+  const panels = { menu: byId("menuPanel"), pause: byId("pausePanel"), over: byId("overPanel") };
+  const pauseBtn = byId("pauseBtn");
+  const controls = byId("paddle-controls");
+  const settingsBtn = byId("settingsBtn");
+  const settingsDialog = byId("settingsDialog");
+  let lastMode = "menu";
+
+  function text(id, value) {
+    const node = byId(id);
+    value = String(value);
+    if (node.textContent !== value) node.textContent = value;
+  }
 
   function showPanel(name) {
-    const any = Boolean(name);
-    overlay.hidden = !any;
-    for (const [k, el] of Object.entries(panels)) el.hidden = k !== name;
+    overlay.hidden = !name;
+    canvas.tabIndex = name ? -1 : 0;
+    for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== name;
   }
 
   function renderHud() {
     const h = game.hud();
-    document.getElementById("score").textContent =
-      `Player ${h.playerScore} — ${h.cpuScore} Computer | Level ${h.level}: ${h.levelName} | Highscore ${h.highscore}`;
-    let meta = `${h.lives} lives`;
-    if (h.rally) meta += ` · rally ${h.rally}`;
-    if (h.powerUp) meta += ` · ${h.powerUp} ${h.powerLeft.toFixed(1)}s`;
-    document.getElementById("meta").textContent = meta;
-    document.getElementById("progress").style.width = `${(h.progress / Math.max(1, h.progressMax)) * 100}%`;
-    document.getElementById("menuStats").textContent = `Best ${h.highscore} · Highest court ${h.bestLevel}`;
-    pauseBtn.hidden = h.mode !== "playing" && h.mode !== "paused";
-    pauseBtn.textContent = h.mode === "paused" ? "Resume" : "Pause";
-    controls.hidden = h.mode !== "playing" && h.mode !== "paused";
-    if (settingsOpen) showPanel("settings");
-    else if (h.mode === "menu") showPanel("menu");
-    else if (h.mode === "paused") showPanel("pause");
-    else if (h.mode === "gameover") {
-      document.getElementById("overTitle").textContent = h.won ? "You cleared Legend" : "Game over";
-      document.getElementById("overBody").textContent = `Score ${h.playerScore} · Rally ${h.longestRally} · Court ${h.level}: ${h.levelName}`;
+    game.input.mode = game.settingsOpen ? "settings" : h.mode;
+    text("playerScore", h.playerScore);
+    text("cpuScore", h.cpuScore);
+    text("courtLabel", `${String(h.level).padStart(2, "0")} / ${LEVELS.length} · ${h.levelName}`);
+    text("lives", `${h.lives} ${h.lives === 1 ? "life" : "lives"}`);
+    text("target", `Target ${h.progress}/${h.progressMax}`);
+    byId("progress").style.width = `${100 * h.progress / h.progressMax}%`;
+    text("menuStats", `Best ${h.highscore} · Highest court ${h.bestLevel}`);
+    const inRun = ["playing", "levelup", "paused"].includes(h.mode);
+    pauseBtn.hidden = !inRun;
+    text("pauseBtn", h.mode === "paused" ? "Resume" : "Pause");
+    // Keep the layout still on touch screens when the pause panel appears.
+    controls.hidden = !inRun;
+    controls.inert = h.mode !== "playing" || game.settingsOpen;
+    text("commentaryTag", h.call.tag);
+    text("commentaryLine", h.call.line);
+    text("rallyNow", `Rally ${h.rally}`);
+    text("rallyBest", `Best ${h.longestRally}`);
+    const cue = h.mode === "levelup" ? `Court ${h.level} · ${h.levelName}`
+      : h.mode === "playing" && h.ready ? "Get ready" : "";
+    text("courtCue", cue);
+    byId("courtCue").hidden = !cue;
+    if (h.mode === "menu") showPanel("menu");
+    else if (h.mode === "paused") {
+      showPanel("pause");
+      if (lastMode !== "paused" && !game.settingsOpen) byId("resumeBtn").focus({ preventScroll: true });
+    } else if (h.mode === "gameover") {
+      text("overTitle", h.won ? "You cleared Legend" : "Game over");
+      text("overBody", `Score ${h.playerScore} · Best rally ${h.longestRally} · Court ${h.level}`);
       showPanel("over");
+      if (lastMode !== "gameover") byId("againBtn").focus({ preventScroll: true });
     } else showPanel(null);
+    lastMode = h.mode;
   }
 
   game.onHud = renderHud;
   game.startLoop();
   renderHud();
   window.addEventListener("resize", () => game.resize());
-  new ResizeObserver(() => game.resize()).observe(court);
+  new ResizeObserver(() => game.resize()).observe(canvas);
 
-  document.getElementById("playBtn").onclick = () => game.beginRun();
-  document.getElementById("resumeBtn").onclick = () => game.resume();
-  document.getElementById("restartBtn").onclick = () => game.beginRun();
-  document.getElementById("againBtn").onclick = () => game.beginRun();
-  pauseBtn.onclick = () => { if (game.mode === "playing") game.pause(); else game.resume(); };
-  document.getElementById("settingsBtn").onclick = () => {
-    audio.sfxUi();
-    settingsOpen = true;
-    if (game.mode === "playing") game.pause();
+  byId("playBtn").onclick = () => game.beginRun();
+  byId("resumeBtn").onclick = () => game.resume();
+  byId("restartBtn").onclick = () => game.beginRun();
+  byId("againBtn").onclick = () => game.beginRun();
+  pauseBtn.onclick = () => { if (game.mode === "paused") game.resume(); else game.pause(); };
+  settingsBtn.onclick = () => {
+    game.settingsOpen = true;
+    game.pause();
+    game.input.reset();
     const s = game.settings;
-    document.getElementById("volMaster").value = s.master;
-    document.getElementById("volSfx").value = s.sfx;
-    document.getElementById("volMusic").value = s.music;
-    document.getElementById("shake").checked = s.shake;
+    byId("volMaster").value = s.master;
+    byId("volSfx").value = s.sfx;
+    byId("volMusic").value = s.music;
+    byId("shake").checked = s.shake;
+    const canSpeak = speech.available();
+    byId("spokenCommentary").checked = s.spokenCommentary;
+    byId("spokenCommentary").disabled = !canSpeak;
+    byId("speechNote").hidden = canSpeak;
     renderHud();
+    settingsDialog.showModal();
   };
-  document.getElementById("closeSettings").onclick = () => { settingsOpen = false; renderHud(); };
+  byId("closeSettings").onclick = () => settingsDialog.close();
+  settingsDialog.addEventListener("close", () => {
+    game.settingsOpen = false;
+    renderHud();
+    (game.mode === "paused" ? byId("resumeBtn") : settingsBtn).focus({ preventScroll: true });
+  });
   for (const id of ["volMaster", "volSfx", "volMusic"]) {
     document.getElementById(id).oninput = (e) => {
       const key = id === "volMaster" ? "master" : id === "volSfx" ? "sfx" : "music";
       game.setSettings({ [key]: Number(e.target.value) });
     };
   }
-  document.getElementById("shake").onchange = (e) => game.setSettings({ shake: e.target.checked });
+  byId("shake").onchange = (e) => game.setSettings({ shake: e.target.checked });
+  byId("spokenCommentary").onchange = (e) => game.setSettings({ spokenCommentary: e.target.checked });
 
   function bindHold(btn, dir) {
-    const down = (e) => { e.preventDefault(); e.stopPropagation(); btn.setPointerCapture(e.pointerId); game.input.holdDir = dir; game.input.focus(); };
-    const up = () => { game.input.holdDir = 0; };
+    let heldPointer = null;
+    const down = (e) => {
+      if (game.mode !== "playing" || game.settingsOpen || heldPointer != null) return;
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId);
+      heldPointer = e.pointerId;
+      game.input.pointerY = null;
+      game.input.holdDir = dir;
+      game.input.focus();
+    };
+    const up = (e) => {
+      if (heldPointer !== e.pointerId) return;
+      heldPointer = null;
+      if (game.input.holdDir === dir) game.input.holdDir = 0;
+    };
     btn.addEventListener("pointerdown", down);
     btn.addEventListener("pointerup", up);
     btn.addEventListener("pointercancel", up);
